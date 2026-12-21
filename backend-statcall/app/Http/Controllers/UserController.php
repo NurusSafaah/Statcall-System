@@ -8,26 +8,40 @@ use Illuminate\Support\Facades\DB;
 
 class UserController extends Controller
 {
-    // Mengambil profil untuk halaman Profile User/Admin
-    public function show($id)
+    // Mengambil profil untuk halaman Profile User/Admin.
+    // Pengguna biasa hanya boleh melihat profilnya sendiri; staf boleh melihat profil siapa saja
+    // (dipakai halaman admin untuk menampilkan data operator/pemohon).
+    public function show(Request $request, $id)
     {
+        $me = $request->user();
+        if ((string) $me->id !== (string) $id && !$me->isStaff()) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
+        }
+
         $user = User::find($id);
         if (!$user) return response()->json(['message' => 'User not found'], 404);
         return response()->json($user);
     }
 
-    // Update profil (Nama & WhatsApp)
+    // Update profil (Nama & WhatsApp). Hanya boleh mengubah profil sendiri.
     public function update(Request $request, $id)
     {
-        $user = User::find($id);
-        if (!$user) return response()->json(['message' => 'User not found'], 404);
+        $me = $request->user();
+        if ((string) $me->id !== (string) $id) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
+        }
 
-        $user->update([
-            'name' => $request->name,
-            'phone' => $request->phone,
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'phone' => 'nullable|string|max:30',
         ]);
 
-        return response()->json(['message' => 'Profile updated successfully', 'user' => $user]);
+        $me->update([
+            'name' => $validated['name'],
+            'phone' => $validated['phone'] ?? null,
+        ]);
+
+        return response()->json(['message' => 'Profile updated successfully', 'user' => $me->fresh()]);
     }
 
     // Ambil daftar Master Roles

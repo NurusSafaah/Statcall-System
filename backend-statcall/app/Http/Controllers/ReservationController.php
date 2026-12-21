@@ -15,8 +15,15 @@ class ReservationController extends Controller
         $query = Reservation::with(['service:id,name,slug,form_schema', 'user:id,name,email,phone'])
             ->orderBy('created_at', 'desc');
 
-        if ($request->filled('user_id')) {
-            $query->where('user_id', $request->user_id);
+        $me = $request->user();
+        if ($me->isStaff()) {
+            // Staf boleh menyaring berdasarkan user_id
+            if ($request->filled('user_id')) {
+                $query->where('user_id', $request->user_id);
+            }
+        } else {
+            // Pengguna biasa selalu hanya melihat reservasinya sendiri
+            $query->where('user_id', $me->id);
         }
 
         if ($request->filled('service_id')) {
@@ -92,8 +99,6 @@ class ReservationController extends Controller
     {
         $validated = $request->validate([
             'service_id' => 'required|exists:services,id',
-            'user_id' => 'required|exists:users,id',
-            'status' => 'nullable|string|max:50',
             'department' => 'nullable|string|max:255',
             'purpose' => 'nullable|string|max:255',
             'material' => 'nullable|string',
@@ -106,9 +111,9 @@ class ReservationController extends Controller
         ]);
 
         $reservation = Reservation::create([
-            'user_id' => $validated['user_id'],
+            'user_id' => $request->user()->id, // selalu pemilik token, bukan dari input
             'service_id' => $validated['service_id'],
-            'status' => !empty($validated['status']) ? $validated['status'] : 'pending',
+            'status' => 'pending', // pengguna tidak boleh menentukan status sendiri
             'department' => $validated['department'] ?? '-',
             'purpose' => $validated['purpose'] ?? ($validated['material'] ?? null),
             'material' => $validated['material'] ?? null,

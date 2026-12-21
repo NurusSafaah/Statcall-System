@@ -93,7 +93,7 @@ function HomePage() {
         }
 
         // Tarik data Feedback (menggunakan endpoint admin karena sudah direlasikan di sana)
-        const resFeedbacks = await fetch("http://localhost:8000/api/admin/feedback?limit=6", {
+        const resFeedbacks = await fetch("http://localhost:8000/api/testimonials?limit=6", {
           headers: { 'Accept': 'application/json' }
         });
         

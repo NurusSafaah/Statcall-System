@@ -65,7 +65,7 @@ function AuthPage() {
       }
 
       localStorage.setItem("user_session", JSON.stringify(data.user));
-      login(data.user);
+      login(data.user, data.token);
 
       toast.success("Selamat datang, " + data.user.name + "!");
 
@@ -177,7 +177,7 @@ function AuthPage() {
         }
 
         localStorage.setItem("user_session", JSON.stringify(data.user));
-        login(data.user);
+        login(data.user, data.token);
 
         toast.success("Selamat datang, " + data.user.name + "!");
         navigate({ to: "/dashboard" });

@@ -206,7 +206,7 @@ function DetailPage() {
 
   const postChatMessage = async (content: string) => {
     if (!user) return;
-    const res = await fetch(`http://localhost:8000/api/admin/reservations/${id}/messages`, {
+    const res = await fetch(`http://localhost:8000/api/reservations/${id}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ sender_id: user.id, content }),

@@ -27,6 +27,14 @@ class AdminController extends Controller
         return null;
     }
 
+    // Pemilik reservasi atau staf saja yang boleh mengakses
+    private function canAccessReservation(Request $request, ?Reservation $reservation): bool
+    {
+        $me = $request->user();
+        if (!$me || !$reservation) return false;
+        return $me->isStaff() || (string) $reservation->user_id === (string) $me->id;
+    }
+
     private function normalizeDateTime(string $rawDate): string
     {
         $ts = strtotime($rawDate);
@@ -110,11 +118,14 @@ class AdminController extends Controller
     // ==========================================
     // 3. DETAIL RESERVASI & PENUGASAN (ASSIGN)
     // ==========================================
-    public function getReservationDetail($id)
+    public function getReservationDetail(Request $request, $id)
     {
         $reservation = Reservation::with(['service', 'user', 'operator'])->find($id);
         if (!$reservation) {
             return response()->json(['message' => 'Not found'], 404);
+        }
+        if (!$this->canAccessReservation($request, $reservation)) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
         }
 
         $assignment = DB::table('reservation_assignments')->where('reservation_id', $id)->first();
@@ -253,11 +264,19 @@ class AdminController extends Controller
 
     public function cancelReservation(Request $request, $id)
     {
-        Reservation::where('id', $id)->update([
+        $reservation = Reservation::find($id);
+        if (!$reservation) {
+            return response()->json(['message' => 'Not found'], 404);
+        }
+        if (!$this->canAccessReservation($request, $reservation)) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
+        }
+
+        $reservation->update([
             'status' => 'cancelled',
             'cancel_reason' => $request->cancel_reason,
             'cancel_proof' => $request->cancel_proof,
-            'cancelled_by' => $request->cancelled_by,
+            'cancelled_by' => $request->user()->id, // dari token, bukan dari input
         ]);
         return response()->json(['message' => 'Cancelled']);
     }
@@ -453,14 +472,25 @@ class AdminController extends Controller
 
     public function sendMessage(Request $request, $id, WhatsAppService $wa)
     {
-        $message = Message::create([
-            'reservation_id' => $id,
-            'sender_id' => $request->sender_id,
-            'content' => $request->content,
+        $validated = $request->validate([
+            'content' => 'required|string|max:5000',
         ]);
 
         $reservation = Reservation::with(['service', 'user', 'operator'])->find($id);
-        $sender = User::find($request->sender_id);
+        if (!$reservation) {
+            return response()->json(['message' => 'Not found'], 404);
+        }
+        if (!$this->canAccessReservation($request, $reservation)) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
+        }
+
+        $sender = $request->user(); // pengirim selalu pemilik token
+
+        $message = Message::create([
+            'reservation_id' => $id,
+            'sender_id' => $sender->id,
+            'content' => $validated['content'],
+        ]);
 
         if ($reservation && $sender) {
             $detailUrl = $this->frontendDetailUrl($reservation->id);
@@ -479,7 +509,7 @@ class AdminController extends Controller
                     $recipient->phone,
                     $serviceName,
                     $sender->name ?? 'Pengguna',
-                    (string) $request->content,
+                    $validated['content'],
                     $detailUrl,
                     20
                 );
@@ -627,8 +657,13 @@ class AdminController extends Controller
         return response()->json(['data' => $formatted, 'total' => $data->total()]);
     }
 
-    public function getReservationFeedback($id)
+    public function getReservationFeedback(Request $request, $id)
     {
+        $reservation = Reservation::find($id);
+        if (!$this->canAccessReservation($request, $reservation)) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
+        }
+
         $feedback = DB::table('feedback')
             ->where('reservation_id', $id)
             ->orderBy('id', 'desc')
@@ -642,7 +677,6 @@ class AdminController extends Controller
     public function storeReservationFeedback(Request $request, $id)
     {
         $validated = $request->validate([
-            'user_id' => 'required',
             'rating' => 'required|integer|min:1|max:5',
             'testimony_user' => 'required|string|min:2|max:2000',
         ]);
@@ -658,7 +692,7 @@ class AdminController extends Controller
             ], 422);
         }
 
-        if ((string) $reservation->user_id !== (string) $validated['user_id']) {
+        if ((string) $reservation->user_id !== (string) $request->user()->id) {
             return response()->json([
                 'message' => 'Anda tidak berhak mengirim testimoni untuk reservasi ini.'
             ], 403);
@@ -688,6 +722,29 @@ class AdminController extends Controller
             'message' => 'Terima kasih! Testimoni Anda berhasil dikirim.',
             'feedback' => $created,
         ], 201);
+    }
+
+    // Testimoni publik untuk beranda (tanpa login). Hanya data yang aman ditampilkan.
+    public function publicTestimonials(Request $request)
+    {
+        $limit = min((int) $request->get('limit', 6), 20);
+
+        $rows = DB::table('feedback as f')
+            ->join('reservations as r', 'f.reservation_id', '=', 'r.id')
+            ->leftJoin('users as u', 'r.user_id', '=', 'u.id')
+            ->where('f.rating', '>=', 4)
+            ->orderBy('f.created_at', 'desc')
+            ->limit($limit)
+            ->select('f.rating', 'f.testimony_user', 'r.department', 'u.name as user_name')
+            ->get()
+            ->map(fn ($f) => [
+                'rating' => $f->rating,
+                'testimony_user' => $f->testimony_user,
+                'reservations' => ['department' => $f->department],
+                'users' => ['name' => $f->user_name],
+            ]);
+
+        return response()->json(['data' => $rows]);
     }
 
     public function deleteFeedback($id)

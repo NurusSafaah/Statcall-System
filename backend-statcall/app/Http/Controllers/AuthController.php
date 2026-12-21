@@ -10,16 +10,34 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
+    // Nama token Sanctum yang dibuat tiap kali pengguna masuk
+    private const TOKEN_NAME = 'statcall-web';
+
+    // Membuat token baru dan mengembalikan respons sukses yang seragam
+    private function respondWithToken(User $user, ?string $message = null)
+    {
+        $token = $user->createToken(self::TOKEN_NAME)->plainTextToken;
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $message,
+            'user' => $user,
+            'token' => $token,
+        ]);
+    }
+
     // Mendaftarkan Pengguna Baru (Manual)
     public function register(Request $request)
     {
         $request->validate([
-            'name' => 'required|string',
-            'email' => 'required|email|unique:users,email',
-            'phone' => 'required|string',
-            'password' => 'required|string',
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|max:255|unique:users,email',
+            'phone' => 'required|string|max:20',
+            'password' => 'required|string|min:8',
         ]);
 
+        // level_akses SELALU 'user' dan tidak diambil dari input,
+        // supaya pendaftar tidak bisa menjadikan dirinya admin.
         $user = User::create([
             'name' => $request->name,
             'email' => $request->email,
@@ -28,11 +46,7 @@ class AuthController extends Controller
             'level_akses' => 'user',
         ]);
 
-        return response()->json([
-            'status' => 'success',
-            'message' => 'User created successfully',
-            'user' => $user,
-        ]);
+        return $this->respondWithToken($user, 'User created successfully');
     }
 
     // Login Pengguna (Manual)
@@ -52,10 +66,7 @@ class AuthController extends Controller
             ], 401);
         }
 
-        return response()->json([
-            'status' => 'success',
-            'user' => $user,
-        ]);
+        return $this->respondWithToken($user);
     }
 
     // Login & Daftar Otomatis via Google
@@ -83,6 +94,17 @@ class AuthController extends Controller
             return response()->json([
                 'status' => 'error',
                 'message' => 'Client ID Google tidak sesuai',
+            ], 401);
+        }
+
+        // Email dari Google harus sudah terverifikasi. Tanpa pengecekan ini,
+        // akun yang sudah ada (termasuk admin) bisa diambil alih lewat email yang sama.
+        $emailVerified = filter_var($googleUser['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        if (!$emailVerified) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Email Google belum terverifikasi',
             ], 401);
         }
 
@@ -114,9 +136,17 @@ class AuthController extends Controller
             $user->update(['google_id' => $googleId]);
         }
 
+        return $this->respondWithToken($user);
+    }
+
+    // Logout: mencabut token yang sedang dipakai
+    public function logout(Request $request)
+    {
+        $request->user()->currentAccessToken()->delete();
+
         return response()->json([
             'status' => 'success',
-            'user' => $user,
+            'message' => 'Berhasil keluar',
         ]);
     }
 }

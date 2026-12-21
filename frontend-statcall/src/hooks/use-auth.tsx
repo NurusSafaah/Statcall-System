@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import { API_BASE, clearToken, getToken, setToken } from "@/lib/auth-fetch";
 
 type AuthContextType = {
   user: any | null;
@@ -32,7 +33,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         return null;
       }
 
-      const res = await fetch(`http://localhost:8000/api/users/${targetId}`, {
+      // Token Bearer ditambahkan otomatis oleh auth-fetch
+      const res = await fetch(`${API_BASE}/users/${targetId}`, {
         headers: { Accept: "application/json" },
       });
 
@@ -69,6 +71,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
       } catch {
         localStorage.removeItem("user_session");
+        clearToken();
         if (active) {
           setUser(null);
         }
@@ -86,14 +89,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
   }, [refreshUser]);
 
-  const login = (userData: any) => {
+  const login = (userData: any, token?: string) => {
     setUser(userData);
     if (userData) {
       localStorage.setItem("user_session", JSON.stringify(userData));
     }
+    // Simpan token dari backend supaya dikirim di setiap request berikutnya
+    if (token) {
+      setToken(token);
+    }
   };
 
   const logout = () => {
+    // Cabut token di server (jika gagal, tetap lanjut keluar di sisi browser)
+    if (getToken()) {
+      fetch(`${API_BASE}/logout`, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+      }).catch(() => {});
+    }
+    clearToken();
     setUser(null);
     localStorage.removeItem("user_session");
   };
