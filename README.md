@@ -21,12 +21,6 @@ Aplikasi web untuk reservasi layanan konsultasi dan permintaan data statistik, d
 - Pengingat WhatsApp H+2 bila notulensi belum terisi
 - Dijalankan Laravel Scheduler setiap hari pukul 07.00
 
-## Tampilan
-
-![Beranda](docs/beranda.png)
-![Form reservasi](docs/form-reservasi.png)
-![Panel admin](docs/panel-admin.png)
-
 > Tangkapan layar memakai data contoh. Data pengguna dan nomor telepon dikaburkan.
 
 ## Teknologi
